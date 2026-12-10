@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gerador de ID de Confirmação</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 16px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 28px; width: 100%; max-width: 560px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    h1 { font-size: 1.35rem; margin: 0; color: #38bdf8; }
+    .status-badge { font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; background: #334155; color: #cbd5e1; }
+    .status-badge.online { background: rgba(34, 197, 94, 0.2); color: #4ade80; border: 1px solid #22c55e; }
+    p.desc { font-size: 0.9rem; color: #94a3b8; margin: 0 0 20px; }
+    textarea { width: 100%; height: 95px; background: #0f172a; border: 1px solid #475569; border-radius: 8px; color: #f8fafc; padding: 12px; font-size: 1rem; font-family: monospace; resize: none; }
+    textarea:focus { outline: none; border-color: #38bdf8; }
+    button { width: 100%; margin-top: 14px; padding: 12px; background: #0284c7; color: #fff; border: none; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+    button:hover { background: #0369a1; }
+    button:disabled { background: #475569; cursor: not-allowed; }
+    .result-box { display: none; margin-top: 22px; padding-top: 18px; border-top: 1px solid #334155; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+    .block { background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 10px; text-align: center; }
+    .block span { display: block; font-size: 0.75rem; color: #94a3b8; margin-bottom: 4px; }
+    .block strong { font-family: monospace; font-size: 1.05rem; color: #4ade80; }
+    .error { display: none; margin-top: 16px; padding: 12px; background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; color: #fca5a5; border-radius: 8px; font-size: 0.9rem; }
+    .copy-btn { background: #16a34a; margin-top: 14px; }
+    .copy-btn:hover { background: #15803d; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <h1>Gerar ID de Confirmação</h1>
+      <span id="serverStatus" class="status-badge">Acordando servidor...</span>
+    </div>
+    <p class="desc">Cole os 9 blocos do ID de Instalação (com ou sem traços/espaços).</p>
+    
+    <textarea id="iidInput" placeholder="Ex: 1234567-1234567-1234567-..."></textarea>
+    <button id="submitBtn" onclick="consultarCID()">Ativar pela Central</button>
+
+    <div id="errorBox" class="error"></div>
+
+    <div id="resultBox" class="result-box">
+      <div style="font-size: 0.9rem; color: #cbd5e1;">ID de Confirmação (Blocos A a H):</div>
+      <div class="grid" id="blocksGrid"></div>
+      <button class="copy-btn" onclick="copiarTudo()">Copiar CID Completo</button>
+    </div>
+  </div>
+
+  <script>
+    // SUBSTITUA PELA SUA URL DO RENDER (sem barra no final)
+    const API_URL = "https://SEU-SERVICO.onrender.com";
+    let cidCompleto = "";
+
+    // Acorda o servidor do Render assim que a página abre
+    window.addEventListener("DOMContentLoaded", async () => {
+      const badge = document.getElementById("serverStatus");
+      try {
+        const res = await fetch(`${API_URL}/ping`);
+        if (res.ok) {
+          badge.textContent = "Servidor Pronto";
+          badge.classList.add("online");
+        }
+      } catch (e) {
+        badge.textContent = "Servidor Hibernando";
+      }
+    });
+
+    async function consultarCID() {
+      const iid = document.getElementById("iidInput").value.trim();
+      const btn = document.getElementById("submitBtn");
+      const errorBox = document.getElementById("errorBox");
+      const resultBox = document.getElementById("resultBox");
+
+      errorBox.style.display = "none";
+      resultBox.style.display = "none";
+
+      if (!iid) {
+        mostrarErro("Cole o ID de Instalação antes de continuar.");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Consultando Microsoft... (aguarde ~15s)";
+
+      try {
+        const res = await fetch(`${API_URL}/api/activate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ iid })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          mostrarErro(data.detail || "Erro ao consultar o ID.");
+          return;
+        }
+
+        const letras = ["A", "B", "C", "D", "E", "F", "G", "H"];
+        const grid = document.getElementById("blocksGrid");
+        grid.innerHTML = "";
+
+        data.cid_blocks.forEach((bloco, idx) => {
+          grid.innerHTML += `
+            <div class="block">
+              <span>Bloco ${letras[idx]}</span>
+              <strong>${bloco}</strong>
+            </div>
+          `;
+        });
+
+        cidCompleto = data.cid_formatted;
+        resultBox.style.display = "block";
+      } catch (err) {
+        mostrarErro("Falha de conexão com a API. Se o servidor estava hibernando, aguarde 20 segundos e clique novamente.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Ativar pela Central";
+      }
+    }
+
+    function mostrarErro(msg) {
+      const errorBox = document.getElementById("errorBox");
+      errorBox.textContent = msg;
+      errorBox.style.display = "block";
+    }
+
+    function copiarTudo() {
+      navigator.clipboard.writeText(cidCompleto);
+      alert("ID de Confirmação copiado: " + cidCompleto);
+    }
+  </script>
+</body>
+</html>
