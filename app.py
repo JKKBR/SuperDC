@@ -17,7 +17,7 @@ app.add_middleware(
 class ActivationRequest(BaseModel):
     iid: str
 
-MS_PORTAL_URL = "https://aka.ms/WindowsActivate"
+MS_PORTAL_URL = "https://visualsupport.microsoft.com/"
 
 @app.get("/ping")
 async def wake_up():
@@ -54,18 +54,26 @@ async def get_confirmation_id(data: ActivationRequest):
             )
             page = await context.new_page()
 
-            # Segue o redirecionamento oficial do aka.ms/WindowsActivate
-            await page.goto(MS_PORTAL_URL, timeout=45000, wait_until="domcontentloaded")
-            await page.wait_for_timeout(5000)
+            await page.goto(MS_PORTAL_URL, timeout=45000, wait_until="networkidle")
+            await page.wait_for_timeout(2000)
 
-            current_url = page.url
+            # 1. Clica no botão inicial da tela de boas-vindas (Get Started / Next / Start)
+            start_btn = page.locator(
+                "button:has-text('Get started'), button:has-text('Get Started'), "
+                "button:has-text('Start'), button:has-text('Next'), button:has-text('Continue'), "
+                "a:has-text('Get started'), a:has-text('Start')"
+            ).first
+            if await start_btn.is_visible():
+                await start_btn.click()
+                await page.wait_for_timeout(3000)
 
-            # Caso o portal peça para selecionar o tipo de produto ou quantidade de dígitos
+            # 2. Caso apareça seleção de 7 dígitos ou 6 dígitos
             digit_choice = page.locator(f"text='{block_size} digits'").first
             if await digit_choice.is_visible():
                 await digit_choice.click()
                 await page.wait_for_timeout(2500)
 
+            # 3. Procura os campos de entrada do ID de Instalação
             inputs = page.locator("input[type='text'], input[type='tel'], input[type='number']")
             count = await inputs.count()
 
@@ -75,16 +83,17 @@ async def get_confirmation_id(data: ActivationRequest):
             elif count > 0:
                 await inputs.first.fill(clean_iid)
             else:
-                page_title = await page.title()
-                page_snippet = (await page.inner_text("body"))[:300].replace("\n", " ")
+                # Lista os botões e textos visíveis na etapa atual para diagnóstico
+                buttons_text = await page.locator("button, a[role='button']").all_inner_texts()
+                page_snippet = (await page.inner_text("body"))[:350].replace("\n", " ")
                 await browser.close()
                 raise HTTPException(
                     status_code=422,
-                    detail=f"URL final: {current_url} | Título: {page_title} | Conteúdo visível: {page_snippet}"
+                    detail=f"Etapa intermediária detectada. Botões: {buttons_text} | Texto: {page_snippet}"
                 )
 
             submit_btn = page.locator(
-                "button[type='submit'], input[type='submit'], button:has-text('Submit'), button:has-text('Next'), button:has-text('Continue'), a:has-text('Submit')"
+                "button[type='submit'], input[type='submit'], button:has-text('Submit'), button:has-text('Next'), button:has-text('Continue')"
             ).first
             if await submit_btn.is_visible():
                 await submit_btn.click()
@@ -104,10 +113,10 @@ async def get_confirmation_id(data: ActivationRequest):
                     "cid_formatted": "-".join(final_cid)
                 }
             else:
-                snippet = body_text[:300].replace("\n", " ")
+                snippet = body_text[:350].replace("\n", " ")
                 raise HTTPException(
                     status_code=422,
-                    detail=f"URL: {current_url} | Retorno da página: {snippet}"
+                    detail=f"Retorno da Microsoft: {snippet}"
                 )
 
     except HTTPException as he:
