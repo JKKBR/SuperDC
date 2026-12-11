@@ -17,13 +17,7 @@ app.add_middleware(
 class ActivationRequest(BaseModel):
     iid: str
 
-MS_PORTAL_URL = (
-    "https://microsoft.gointeract.io/mobileweb/?"
-    "interaction=1461173234028-3884f8602eccbe259104553afa8415434b4581-05d1"
-    "&accountId=microsoft"
-    "&appkey=196de13c-e946-4531-98f6-2719ec8405ce"
-    "&Language=English"
-)
+MS_PORTAL_URL = "https://aka.ms/WindowsActivate"
 
 @app.get("/ping")
 async def wake_up():
@@ -60,14 +54,17 @@ async def get_confirmation_id(data: ActivationRequest):
             )
             page = await context.new_page()
 
-            await page.goto(MS_PORTAL_URL, timeout=40000, wait_until="domcontentloaded")
-            await page.wait_for_timeout(4000)
+            # Segue o redirecionamento oficial do aka.ms/WindowsActivate
+            await page.goto(MS_PORTAL_URL, timeout=45000, wait_until="domcontentloaded")
+            await page.wait_for_timeout(5000)
 
-            # Tenta selecionar a opção de 7 dígitos ou 6 dígitos caso apareça na tela inicial
+            current_url = page.url
+
+            # Caso o portal peça para selecionar o tipo de produto ou quantidade de dígitos
             digit_choice = page.locator(f"text='{block_size} digits'").first
             if await digit_choice.is_visible():
                 await digit_choice.click()
-                await page.wait_for_timeout(2000)
+                await page.wait_for_timeout(2500)
 
             inputs = page.locator("input[type='text'], input[type='tel'], input[type='number']")
             count = await inputs.count()
@@ -79,15 +76,15 @@ async def get_confirmation_id(data: ActivationRequest):
                 await inputs.first.fill(clean_iid)
             else:
                 page_title = await page.title()
-                page_snippet = (await page.inner_text("body"))[:250].replace("\n", " ")
+                page_snippet = (await page.inner_text("body"))[:300].replace("\n", " ")
                 await browser.close()
                 raise HTTPException(
                     status_code=422,
-                    detail=f"Campos não encontrados na tela ({page_title}). Texto visível: {page_snippet}"
+                    detail=f"URL final: {current_url} | Título: {page_title} | Conteúdo visível: {page_snippet}"
                 )
 
             submit_btn = page.locator(
-                "button[type='submit'], input[type='submit'], button:has-text('Submit'), button:has-text('Next'), a:has-text('Submit')"
+                "button[type='submit'], input[type='submit'], button:has-text('Submit'), button:has-text('Next'), button:has-text('Continue'), a:has-text('Submit')"
             ).first
             if await submit_btn.is_visible():
                 await submit_btn.click()
@@ -110,7 +107,7 @@ async def get_confirmation_id(data: ActivationRequest):
                 snippet = body_text[:300].replace("\n", " ")
                 raise HTTPException(
                     status_code=422,
-                    detail=f"Resposta da Microsoft sem CID válido. Retorno: {snippet}"
+                    detail=f"URL: {current_url} | Retorno da página: {snippet}"
                 )
 
     except HTTPException as he:
